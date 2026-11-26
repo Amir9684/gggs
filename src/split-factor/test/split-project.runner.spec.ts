@@ -1,5 +1,6 @@
 import { complex } from '../engine/complex';
 import { computeIeee80SplitFactor } from '../engine/ieee80-split-factor.engine';
+import { computeDawalibiSplitFactor } from '../engine/dawalibi.engine';
 import { computeRamezaniSplitFactor } from '../engine/ramezani.engine';
 import { computeGroundWireImpedance } from '../engine/ground-wire-impedance.engine';
 import { computeSoniSplitFactor } from '../engine/soni.engine';
@@ -253,6 +254,103 @@ describe('Ramezani projects', () => {
     );
 
     expect(vicinity.splitFactor).not.toBeCloseTo(inside.splitFactor, 2);
+  });
+});
+
+const dawalibiSpans = Array.from({ length: 8 }, () => ({
+  length: 300,
+  towerFootingResistance: 10,
+}));
+
+const dawalibiDirect: SplitProjectInput = {
+  method: 'DAWALIBI',
+  input: {
+    gridResistance: 0.5,
+    frequency: 50,
+    lines: [
+      {
+        name: 'L1',
+        voltageSource: { re: 20000, im: 0 },
+        groundWire: { source: 'DIRECT', impedance: { re: 0.55, im: 0.9 } },
+        mutualImpedance: { re: 0.05, im: 0.38 },
+        phaseImpedancePerSpan: { re: 0.1, im: 0.425 },
+        spans: dawalibiSpans,
+      },
+      {
+        voltageSource: { re: 19000, im: 1000 },
+        groundWire: {
+          source: 'CATALOG',
+          groundWireId: 'w1',
+          earthResistivity: 1000,
+          resistanceSource: 'AC',
+          reactanceSource: 'GMR',
+        },
+        mutualImpedance: { re: 0, im: 0 },
+        phaseImpedancePerSpan: { re: 0.1, im: 0.425 },
+        spans: dawalibiSpans.slice(0, 4),
+      },
+    ],
+  },
+};
+
+describe('Dawalibi projects', () => {
+  it('runs the Dawalibi engine, resolves catalog wires and keeps per-line details', () => {
+    expect(wireIdsOf(dawalibiDirect)).toEqual(['w1']);
+    expect(() => runSplitProject(dawalibiDirect, new Map())).toThrow();
+
+    const outcome = runSplitProject(dawalibiDirect, new Map([['w1', wire]]));
+    const zgw = computeGroundWireImpedance(
+      { ...wire, resistanceSource: 'AC', reactanceSource: 'GMR' },
+      1000,
+      50,
+    );
+    const expected = computeDawalibiSplitFactor({
+      gridResistance: 0.5,
+      lines: [
+        {
+          voltageSource: complex(20000, 0),
+          groundWireImpedance: complex(0.55, 0.9),
+          mutualImpedance: complex(0.05, 0.38),
+          spans: dawalibiSpans,
+        },
+        {
+          voltageSource: complex(19000, 1000),
+          groundWireImpedance: zgw,
+          mutualImpedance: complex(0, 0),
+          spans: dawalibiSpans.slice(0, 4),
+        },
+      ],
+    });
+    expect(outcome.splitFactor).toBeCloseTo(expected.splitFactor, 10);
+
+    const details = outcome.details as {
+      lines: Array<{
+        name: string | null;
+        spanCount: number;
+        lineLength: number;
+      }>;
+    };
+    expect(details.lines[0]).toMatchObject({ name: 'L1', spanCount: 8 });
+    expect(details.lines[1].lineLength).toBeCloseTo(1.2, 10);
+  });
+
+  it('refuses a line with a single span', () => {
+    const single: SplitProjectInput = {
+      method: 'DAWALIBI',
+      input: {
+        gridResistance: 0.5,
+        frequency: 50,
+        lines: [
+          {
+            ...((dawalibiDirect.input as { lines: unknown[] })
+              .lines[0] as object),
+            spans: dawalibiSpans.slice(0, 1),
+          } as never,
+        ],
+      },
+    };
+
+    expect(() => runSplitProject(single, new Map())).toThrow();
   });
 });
 

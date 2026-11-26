@@ -1,3 +1,4 @@
+import { dawalibiCalculateSchema } from './dto/dawalibi-calculate.dto';
 import { ieee80CalculateSchema } from './dto/ieee80-calculate.dto';
 import { ramezaniCalculateSchema } from './dto/ramezani-calculate.dto';
 import { soniCalculateSchema } from './dto/soni-calculate.dto';
@@ -19,6 +20,16 @@ export function parseSplitInput(
 ): ParsedSplitInput {
   if (method === 'SONI') {
     const parsed = soniCalculateSchema.safeParse(raw);
+    return parsed.success
+      ? { ok: true, project: { method, input: parsed.data } }
+      : {
+          ok: false,
+          messages: parsed.error.issues.map((issue) => issue.message),
+        };
+  }
+
+  if (method === 'DAWALIBI') {
+    const parsed = dawalibiCalculateSchema.safeParse(raw);
     return parsed.success
       ? { ok: true, project: { method, input: parsed.data } }
       : {

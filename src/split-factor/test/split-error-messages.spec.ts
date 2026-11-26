@@ -1,6 +1,7 @@
 import { complex } from '../engine/complex';
 import { computeGroundWireImpedance } from '../engine/ground-wire-impedance.engine';
 import { computeIeee80SplitFactor } from '../engine/ieee80-split-factor.engine';
+import { computeDawalibiSplitFactor } from '../engine/dawalibi.engine';
 import {
   computeRamezaniSplitFactor,
   ladderImpedance,
@@ -137,6 +138,25 @@ describe('describeSplitError', () => {
         }),
       ),
     ).toContain('نسبت طول خط');
+  });
+
+  it('translates the Dawalibi engine errors', () => {
+    const line = {
+      voltageSource: complex(20000, 0),
+      groundWireImpedance: complex(0.55, 0.9),
+      mutualImpedance: complex(0, 0),
+      spans: [{ length: 300, towerFootingResistance: 10 }],
+    };
+    expect(
+      messageOf(() =>
+        computeDawalibiSplitFactor({ gridResistance: 0.5, lines: [line] }),
+      ),
+    ).toContain('حداقل دو span');
+    expect(
+      messageOf(() =>
+        computeDawalibiSplitFactor({ gridResistance: 0.5, lines: [] }),
+      ),
+    ).toContain('حداقل یک خط');
   });
 
   it('describes a singular system and a division by zero', () => {

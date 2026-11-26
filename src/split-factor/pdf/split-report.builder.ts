@@ -16,6 +16,7 @@ import {
 
 import type {
   ComplexValue,
+  DawalibiRunDetails,
   Ieee80RunDetails,
   RamezaniRunDetails,
   SoniRunDetails,
@@ -48,6 +49,7 @@ const FOOTING_LABELS: Record<number, string> = {
 const METHOD_LABELS = {
   SONI: 'روش تقریبی (Soni)',
   RAMEZANI: 'روش تحلیلی (Ramezani)',
+  DAWALIBI: 'روش دقیق (Dawalibi)',
   IEEE80: 'استاندارد IEEE 80',
 } as const;
 
@@ -316,6 +318,123 @@ function ramezaniResults(
   });
 }
 
+function dawalibiInputs(
+  doc: Doc,
+  data: SplitReportData,
+  details: DawalibiRunDetails,
+): void {
+  if (data.project.method !== 'DAWALIBI') return;
+  const { input } = data.project;
+
+  sectionTitle(doc, 'ورودی‌های اصلی');
+  row(doc, 'مقاومت شبکه زمین (Rg)', `${n(input.gridResistance, 3)} ${OHM}`);
+  row(doc, 'فرکانس', `${n(input.frequency, 0)} Hz`);
+
+  input.lines.forEach((line, index) => {
+    const detail = details.lines[index];
+    sectionTitle(doc, `خط ${index + 1}${line.name ? ` — ${line.name}` : ''}`);
+
+    row(
+      doc,
+      'منبع ولتاژ انتهای خط (Vk)',
+      `${n(Math.hypot(line.voltageSource.re, line.voltageSource.im))} \u2220 ${n(
+        (Math.atan2(line.voltageSource.im, line.voltageSource.re) * 180) /
+          Math.PI,
+        1,
+      )}\u00b0 V`,
+    );
+    row(doc, 'تعداد span', n(detail.spanCount, 0));
+    row(doc, 'طول کل خط', `${n(detail.lineLength, 3)} km`);
+
+    const footings = line.spans.map((span) => span.towerFootingResistance);
+    const lowest = Math.min(...footings);
+    const highest = Math.max(...footings);
+    row(
+      doc,
+      'مقاومت پایه دکل‌ها',
+      lowest === highest
+        ? `${n(lowest)} ${OHM}`
+        : `${n(lowest)} \u2013 ${n(highest)} ${OHM}`,
+    );
+
+    const wire = line.groundWire;
+    if (wire.source === 'CATALOG') {
+      row(doc, 'سیم گارد', data.wireNames[wire.groundWireId] ?? '—');
+      row(
+        doc,
+        'مقاومت ویژه خاک (ρ)',
+        `${n(wire.earthResistivity)} ${OHM}\u00b7m`,
+      );
+    } else {
+      row(doc, 'سیم گارد', 'ورود مستقیم امپدانس');
+    }
+    row(
+      doc,
+      'امپدانس سیم گارد (Zgw)',
+      polarText(detail.groundWireImpedance, `${OHM}/km`, 3),
+    );
+    row(
+      doc,
+      'امپدانس متقابل (Zgm)',
+      `${n(line.mutualImpedance.re, 4)} + j${n(line.mutualImpedance.im, 4)} ${OHM}/km`,
+    );
+    row(
+      doc,
+      'امپدانس سیم فاز در هر span (Za)',
+      `${n(line.phaseImpedancePerSpan.re, 3)} + j${n(line.phaseImpedancePerSpan.im, 3)} ${OHM}`,
+    );
+  });
+}
+
+function dawalibiMethod(doc: Doc): void {
+  sectionTitle(doc, 'روش محاسبه (Dawalibi)');
+  paragraph(
+    doc,
+    'هر خط از پست مورد بررسی تا پست دور، یک نردبان از مش‌های سیم گارد است: مش i بین پایه دکل i−1 و i قرار دارد (مقاومت پایهٔ صفرم همان Rg است). جریان فاز هر خط IF از منبع ولتاژ انتهای آن تأمین می‌شود و جریان مش‌ها با آن کوپل است. جریان وارد شبکهٔ پست I0 برابر مجموع جریان مش‌های اول همهٔ خطوط است.',
+  );
+  formulaBlock(doc, [
+    'Zg = Zgw · L / 1000      Zm = Zgm · L / 1000      S = Zg − Zm',
+    'T(i) = R(i−1) + Zg(i) + R(i)          R(0) = Rg',
+    'mesh 1:    (Zg(1) + R(1)) · I(1) − R(1) · I(2) + Rg · I0 = S(1) · IF',
+    'mesh i:    T(i) · I(i) − R(i−1) · I(i−1) − R(i) · I(i+1) = S(i) · IF',
+    'mesh n:    T(n) · I(n) − R(n−1) · I(n−1) = S(n) · IF',
+    'line loop: HF · IF − sum( S(i) · I(i) ) = Vk      HF = sum( Za + Zg − 2·Zm )',
+    'grid:      I0 = sum over lines of I(1)',
+    'Sf = |I0 / sum(IF)| · 100',
+  ]);
+}
+
+function dawalibiResults(
+  doc: Doc,
+  outcome: SplitRunOutcome,
+  details: DawalibiRunDetails,
+): void {
+  sectionTitle(doc, 'نتایج');
+  row(doc, 'ضریب تقسیم جریان (Sf)', `${n(outcome.splitFactor, 2)} %`);
+  row(doc, 'جریان کل خطا (ΣIF)', polarText(details.totalFaultCurrent, 'A'));
+  row(doc, 'جریان وارد شبکه (I0)', polarText(details.gridCurrent, 'A'));
+
+  paragraph(doc, 'جریان فاز، سهم از جریان شبکه و جریان پست دور هر خط:');
+  tableRow(
+    doc,
+    [
+      { text: 'خط' },
+      { text: 'IF (A)' },
+      { text: 'I(1) (A)' },
+      { text: 'Ik (A)' },
+    ],
+    { bold: true },
+  );
+  details.lines.forEach((line, index) => {
+    tableRow(doc, [
+      { text: line.name || String(index + 1) },
+      { text: polarText(line.lineCurrent, '', 2).trim() },
+      { text: polarText(line.firstMeshCurrent, '', 2).trim() },
+      { text: polarText(line.remoteCurrent, '', 2).trim() },
+    ]);
+  });
+}
+
 function ieee80Sections(
   doc: Doc,
   data: SplitReportData,
@@ -380,6 +499,11 @@ export function buildSplitReportPdf(data: SplitReportData): Promise<Buffer> {
         soniInputs(doc, data, details);
         soniMethod(doc);
         soniResults(doc, data.outcome, details);
+      } else if (data.project.method === 'DAWALIBI') {
+        const details = data.outcome.details as DawalibiRunDetails;
+        dawalibiInputs(doc, data, details);
+        dawalibiMethod(doc);
+        dawalibiResults(doc, data.outcome, details);
       } else if (data.project.method === 'RAMEZANI') {
         const details = data.outcome.details as RamezaniRunDetails;
         ramezaniInputs(doc, data, details);

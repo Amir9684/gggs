@@ -38,6 +38,11 @@ const RULES: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
     () => 'هر ترمینال حداقل یک span (دهانه) لازم دارد.',
   ],
   [
+    /needs at least two spans/i,
+    () => 'در روش Dawalibi هر خط حداقل دو span لازم دارد.',
+  ],
+  [/at least one line is required/i, () => 'حداقل یک خط لازم است.'],
+  [
     /line fraction with ground wire/i,
     () => 'نسبت طول خط دارای سیم گارد باید بیشتر از ۰ و حداکثر ۱۰۰٪ باشد.',
   ],

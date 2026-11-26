@@ -3,6 +3,7 @@ import {
   type SplitReportData,
 } from '../pdf/split-report.builder';
 import type {
+  DawalibiRunDetails,
   RamezaniRunDetails,
   SoniRunDetails,
 } from '../split-project.runner';
@@ -201,6 +202,52 @@ const ramezaniData = (
   ...overrides,
 });
 
+const dawalibiDetails: DawalibiRunDetails = {
+  gridCurrent: polar(300, -400),
+  totalFaultCurrent: polar(9000, -1000),
+  lines: [
+    {
+      name: 'L1',
+      groundWireImpedance: polar(0.55, 0.9),
+      lineCurrent: polar(4000, -500),
+      remoteCurrent: polar(10, 5),
+      firstMeshCurrent: polar(200, -250),
+      spanCount: 8,
+      lineLength: 2.4,
+    },
+  ],
+};
+
+const dawalibiData = (
+  overrides: Partial<SplitReportData> = {},
+): SplitReportData => ({
+  projectName: 'پست شرق',
+  project: {
+    method: 'DAWALIBI',
+    input: {
+      gridResistance: 0.5,
+      frequency: 50,
+      lines: [
+        {
+          name: 'L1',
+          voltageSource: { re: 20000, im: 0 },
+          groundWire: { source: 'DIRECT', impedance: { re: 0.55, im: 0.9 } },
+          mutualImpedance: { re: 0.05, im: 0.38 },
+          phaseImpedancePerSpan: { re: 0.1, im: 0.425 },
+          spans: Array.from({ length: 8 }, () => ({
+            length: 300,
+            towerFootingResistance: 10,
+          })),
+        },
+      ],
+    },
+  },
+  outcome: { splitFactor: 3.33, warnings: [], details: dawalibiDetails },
+  wireNames: {},
+  generatedAt: '2026-10-30T10:00:00.000Z',
+  ...overrides,
+});
+
 const has = (needle: string) => mockTexts.some((text) => text.includes(needle));
 
 async function build(data: SplitReportData): Promise<Buffer> {
@@ -258,6 +305,21 @@ describe('buildSplitReportPdf', () => {
     expect(has('Zm = Zgm · Ze / Zgw')).toBe(true);
     expect(has('Ke (\u2126)')).toBe(true);
     expect(has('61.50 %')).toBe(true);
+    expect(has('روش محاسبه (Soni)')).toBe(false);
+  });
+
+  it('prints a Dawalibi report: sources, mesh equations and the line table', async () => {
+    const buffer = await build(dawalibiData());
+
+    expect(buffer.length).toBeGreaterThan(0);
+    expect(has('روش دقیق (Dawalibi)')).toBe(true);
+    expect(has('منبع ولتاژ انتهای خط (Vk)')).toBe(true);
+    expect(has('امپدانس سیم فاز در هر span (Za)')).toBe(true);
+    expect(has('روش محاسبه (Dawalibi)')).toBe(true);
+    expect(has('Sf = |I0 / sum(IF)| · 100')).toBe(true);
+    expect(has('IF (A)')).toBe(true);
+    expect(has('3.33 %')).toBe(true);
+    expect(has('روش محاسبه (Ramezani)')).toBe(false);
     expect(has('روش محاسبه (Soni)')).toBe(false);
   });
 

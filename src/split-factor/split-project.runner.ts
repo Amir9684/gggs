@@ -4,8 +4,11 @@ import {
   computeIeee80SplitFactor,
   type Ieee80Input,
 } from './engine/ieee80-split-factor.engine';
+import { computeDawalibiSplitFactor } from './engine/dawalibi.engine';
 import { computeRamezaniSplitFactor } from './engine/ramezani.engine';
 import { computeSoniSplitFactor } from './engine/soni.engine';
+import { buildDawalibiInput, dawalibiWireIds } from './dawalibi-input.builder';
+import type { DawalibiCalculateInput } from './dto/dawalibi-calculate.dto';
 import type { RamezaniCalculateInput } from './dto/ramezani-calculate.dto';
 import type { SoniCalculateInput } from './dto/soni-calculate.dto';
 import { buildRamezaniInput, ramezaniWireIds } from './ramezani-input.builder';
@@ -35,7 +38,8 @@ const polar = (value: Complex): ComplexValue => ({
 export type SplitProjectInput =
   | { method: 'SONI'; input: SoniCalculateInput }
   | { method: 'IEEE80'; input: Ieee80Input }
-  | { method: 'RAMEZANI'; input: RamezaniCalculateInput };
+  | { method: 'RAMEZANI'; input: RamezaniCalculateInput }
+  | { method: 'DAWALIBI'; input: DawalibiCalculateInput };
 
 /** Shown when a computed split factor is above 100 %. */
 const SPLIT_FACTOR_ABOVE_100 =
@@ -55,6 +59,26 @@ export type SoniRunDetails = {
 };
 
 export type Ieee80RunDetails = { clamped: 'LOW' | 'HIGH' | null };
+
+/** Dawalibi results worth keeping and printing next to the split factor. */
+export type DawalibiRunDetails = {
+  gridCurrent: ComplexValue;
+  /** Sum of the line phase currents, the arc current. */
+  totalFaultCurrent: ComplexValue;
+  lines: Array<{
+    name: string | null;
+    groundWireImpedance: ComplexValue;
+    /** Phase conductor current of the line, IF. */
+    lineCurrent: ComplexValue;
+    /** Current into the remote substation, Ik. */
+    remoteCurrent: ComplexValue;
+    /** First mesh current: this line's share of the grid current. */
+    firstMeshCurrent: ComplexValue;
+    spanCount: number;
+    /** Total line length (km). */
+    lineLength: number;
+  }>;
+};
 
 /** Ramezani results worth keeping and printing next to the split factor. */
 export type RamezaniRunDetails = {
@@ -79,13 +103,18 @@ export interface SplitRunOutcome {
   /** Things to check although a number was produced (Persian). */
   warnings: string[];
   /** Method-specific numbers worth keeping next to the split factor. */
-  details: SoniRunDetails | Ieee80RunDetails | RamezaniRunDetails;
+  details:
+    | SoniRunDetails
+    | Ieee80RunDetails
+    | RamezaniRunDetails
+    | DawalibiRunDetails;
 }
 
 /** Catalog wire ids a project needs (none for the IEEE 80 curves method). */
 export function wireIdsOf(project: SplitProjectInput): string[] {
   if (project.method === 'SONI') return requestedWireIds(project.input);
   if (project.method === 'RAMEZANI') return ramezaniWireIds(project.input);
+  if (project.method === 'DAWALIBI') return dawalibiWireIds(project.input);
   return [];
 }
 
@@ -113,6 +142,36 @@ export function runSplitProject(
       splitFactor: result.splitFactor,
       warnings,
       details: { clamped: result.clamped },
+    };
+  }
+
+  if (project.method === 'DAWALIBI') {
+    const dawalibiInput = buildDawalibiInput(project.input, wires);
+    const result = computeDawalibiSplitFactor(dawalibiInput);
+
+    if (result.splitFactor > 100) {
+      warnings.push(SPLIT_FACTOR_ABOVE_100);
+    }
+
+    return {
+      splitFactor: result.splitFactor,
+      warnings,
+      details: {
+        gridCurrent: polar(result.gridCurrent),
+        totalFaultCurrent: polar(result.totalFaultCurrent),
+        lines: project.input.lines.map((line, i) => ({
+          name: line.name ?? null,
+          groundWireImpedance: polar(
+            dawalibiInput.lines[i].groundWireImpedance,
+          ),
+          lineCurrent: polar(result.lineCurrents[i]),
+          remoteCurrent: polar(result.remoteCurrents[i]),
+          firstMeshCurrent: polar(result.meshCurrents[i][0]),
+          spanCount: line.spans.length,
+          lineLength:
+            line.spans.reduce((sum, span) => sum + span.length, 0) / 1000,
+        })),
+      },
     };
   }
 

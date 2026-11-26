@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { GroundWire } from './entities/ground-wire.entity';
 import { SplitProject } from './entities/split-project.entity';
+import { DawalibiController } from './dawalibi.controller';
+import { DawalibiService } from './dawalibi.service';
 import { GroundWiresController } from './ground-wires.controller';
 import { GroundWiresService } from './ground-wires.service';
 import { RamezaniController } from './ramezani.controller';
@@ -19,12 +21,14 @@ import { SplitProjectsService } from './split-projects.service';
     SplitFactorController,
     SplitProjectsController,
     RamezaniController,
+    DawalibiController,
   ],
   providers: [
     GroundWiresService,
     SplitFactorService,
     SplitProjectsService,
     RamezaniService,
+    DawalibiService,
   ],
   exports: [GroundWiresService],
 })
